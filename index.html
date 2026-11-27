@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1319">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>LaufRoute</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#0e1319;--panel:#151c25;--raise:#1d2631;--line:#27323f;--fg:#e7ebf0;--mut:#8a97a8;--pri:#38bdf8;--ok:#34d399;--warn:#fbbf24}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+#map{position:fixed;inset:0;background:#10161d}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(1.05) contrast(.95) saturate(.7)}
+#map.light .leaflet-tile-pane{filter:none}
+.leaflet-container{font:inherit}
+.leaflet-top.leaflet-right{margin-top:62px}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;min-width:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--raise);cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+button.on{background:var(--pri);border-color:var(--pri);color:#06222f}
+.top{position:fixed;z-index:500;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;gap:8px}
+.top form{flex:1;min-width:0}
+.top input{width:100%;height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
+.top>button{background:var(--panel)}
+.top>button.on{background:var(--pri)}
+.hits{position:absolute;top:52px;left:0;right:0;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;max-height:40vh;overflow:auto}
+.hits li{padding:10px;border-radius:8px;cursor:pointer;font-size:14px}
+.sheet{position:fixed;z-index:600;left:0;right:0;bottom:0;max-height:48vh;overflow:auto;padding:6px 14px calc(14px + env(safe-area-inset-bottom));background:var(--panel);border-radius:18px 18px 0 0;border-top:1px solid var(--line)}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px;cursor:pointer}
+.stats{display:flex;gap:8px;margin-bottom:10px}
+.stats div{flex:1;background:var(--raise);border-radius:10px;padding:8px;text-align:center}
+.stats b{display:block;font-size:17px}
+.stats span{color:var(--mut);font-size:12px}
+.row2{display:flex;gap:8px;margin:8px 0}
+.row2>button{flex:1}
+.pri{background:var(--pri);border-color:var(--pri);color:#06222f;font-weight:600}
+.ok{background:var(--ok);border-color:var(--ok);color:#06251a;font-weight:600}
+.chk{display:flex;gap:8px;align-items:center;min-height:36px}
+.next small{color:var(--mut)}
+.next h2{margin:2px 0 10px;font-size:22px;line-height:1.2}
+.msg{color:var(--warn);font-size:13px;margin:6px 0}
+.hint{color:var(--mut);font-size:13px}
+.list{list-style:none;margin:8px 0 0;padding:0}
+.list li{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line)}
+.lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list li button{min-height:36px;min-width:36px;padding:0 8px}
+.list em{color:var(--mut);font-size:12px;font-style:normal;margin-left:8px}
+.n{width:26px;height:26px;border-radius:50%;background:var(--pri);color:#06222f;display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.list li.done .n{background:var(--ok)}
+.list li.done .lbl{text-decoration:line-through;color:var(--mut)}
+.list li.skipped .n{background:#6b7280;color:#fff}
+.diag li{display:block;font-size:13px;white-space:normal}
+summary{cursor:pointer;margin-top:12px;color:var(--mut)}
+.pin{width:28px;height:28px;border-radius:50%;background:#2563eb;color:#fff;font:700 13px/24px system-ui,sans-serif;text-align:center;border:2px solid #fff;box-shadow:0 1px 5px #0009}
+.pin.done{background:#16a34a}.pin.skipped{background:#6b7280}
+.pin.next{background:#f59e0b;transform:scale(1.25)}
+.pin.start{border-color:#22c55e;border-width:3px}.pin.end{border-color:#ef4444;border-width:3px}
+@media (max-width:819px){.sheet.folded>:not(.grab):not(.stats){display:none}}
+@media (min-width:820px){
+ .sheet{top:0;width:380px;right:auto;max-height:none;border-radius:0;border-top:0;border-right:1px solid var(--line)}
+ .grab{display:none}
+ .top{left:396px;right:auto;width:min(520px,calc(100% - 410px))}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="top">
+ <form id="sf"><input id="q" placeholder="Straße, Ort oder Adresse suchen" aria-label="Adresse suchen"></form>
+ <button id="pick" class="on" title="Häuser per Tipp auswählen">+ Haus</button>
+ <button id="gps" aria-label="Mein Standort" title="Mein Standort">◎</button>
+ <button id="sty" aria-label="Karte hell oder dunkel" title="Karte hell oder dunkel">◐</button>
+ <ul id="hits" class="hits" hidden></ul>
+</div>
+<aside class="sheet" id="sheet"></aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const OSRM='https://routing.openstreetmap.de/routed-foot',NOM='https://nominatim.openstreetmap.org',MAX=90,WALK=1.35,DET=1.3;
+const ld=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
+const sv=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const km=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
+const mins=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min'};
+const stat=(k,v)=>`<div><b>${v}</b><span>${k}</span></div>`;
+
+let S=ld('lr:current',{stops:[],round:false,nav:false}),saved=ld('lr:saved',[]);
+let diagOut=[],pos=null,pick=true,busy=false,msg='',folded=false,fly=false,watch=null,dOpen=false,hits=[],me=null,line=null,lineFor=null;
+
+/* ---------- Geo & Routing ---------- */
+const hav=(a,b)=>{const r=Math.PI/180,x=(b.lat-a.lat)*r,y=(b.lng-a.lng)*r,h=Math.sin(x/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(y/2)**2;return 12742000*Math.asin(Math.sqrt(h))};
+const asec=(a,b)=>hav(a,b)*DET/WALK;
+const co=p=>p.map(x=>x.lng+','+x.lat).join(';');
+const nextAt={};
+async function slow(k,u){const t=Math.max(Date.now(),nextAt[k]||0);nextAt[k]=t+1100;if(t>Date.now())await new Promise(r=>setTimeout(r,t-Date.now()));return get(u)}
+async function get(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}}
+
+async function walkMatrix(p){
+ const fb=()=>({d:p.map(a=>p.map(b=>asec(a,b))),approx:true});
+ if(p.length>MAX)return fb();
+ try{const j=await slow('osrm',`${OSRM}/table/v1/foot/${co(p)}?annotations=duration`);if(j.code!=='Ok')throw Error(j.code);
+  return{d:j.durations.map((r,i)=>r.map((v,k)=>v??asec(p[i],p[k])*3)),approx:false}}catch{return fb()}}
+
+async function buildRoute(p){
+ const r={geometry:[],fb:[],legs:{},distance:0,duration:0,approx:false};
+ for(let i=0;i<p.length-1;i+=MAX-1){
+  const part=p.slice(i,i+MAX);
+  try{const j=await slow('osrm',`${OSRM}/route/v1/foot/${co(part)}?overview=full&geometries=geojson`);if(j.code!=='Ok')throw Error(j.code);
+   const x=j.routes[0];
+   x.geometry.coordinates.forEach(([lo,la])=>r.geometry.push([la,lo]));
+   x.legs.forEach((l,k)=>{r.legs[part[k].id+'>'+part[k+1].id]=[l.distance,l.duration]});
+   r.distance+=x.distance;r.duration+=x.duration;
+  }catch{
+   r.approx=true;r.fb.push(part.map(a=>[a.lat,a.lng]));
+   part.forEach((a,k)=>{const b=part[k+1];if(!b)return;const d=hav(a,b)*DET;r.legs[a.id+'>'+b.id]=[d,d/WALK];r.distance+=d;r.duration+=d/WALK});
+  }}
+ return r}
+
+async function geocode(q){const j=await slow('nom',`${NOM}/search?format=jsonv2&limit=6&q=${encodeURIComponent(q)}`);return j.map(x=>({lat:+x.lat,lng:+x.lon,name:x.display_name}))}
+async function reverse(lat,lng){try{const j=await slow('nom',`${NOM}/reverse?format=jsonv2&zoom=18&lat=${lat}&lon=${lng}`);const a=j.address||{},road=a.road||a.pedestrian||a.footway||a.path;return road?(road+' '+(a.house_number||'')).trim():(j.display_name||'').split(',')[0]}catch{}}
+
+/* ---------- Optimierung: exakt bis 12 Stopps, darüber Nearest Neighbor + 2-opt + Or-opt ---------- */
+function exact(D,s,e,round){
+ const n=D.length,o=[...Array(n).keys()].filter(i=>i!==s&&i!==e),m=o.length;
+ if(!m)return e===null?[s]:[s,e];
+ const F=1<<m,dp=Array.from({length:F},()=>new Float64Array(m).fill(Infinity)),pr=Array.from({length:F},()=>new Int8Array(m).fill(-1));
+ for(let j=0;j<m;j++)dp[1<<j][j]=D[s][o[j]];
+ for(let M=1;M<F;M++)for(let j=0;j<m;j++){const c=dp[M][j];if(c===Infinity)continue;
+  for(let k=0;k<m;k++){if(M>>k&1)continue;const N=M|1<<k,v=c+D[o[j]][o[k]];if(v<dp[N][k]){dp[N][k]=v;pr[N][k]=j}}}
+ let bj=0,bc=Infinity;
+ for(let j=0;j<m;j++){const c=dp[F-1][j]+(e!==null?D[o[j]][e]:round?D[o[j]][s]:0);if(c<bc){bc=c;bj=j}}
+ const q=[];for(let M=F-1,j=bj;j>=0;){q.push(o[j]);const p=pr[M][j];M^=1<<j;j=p}
+ return[s,...q.reverse(),...(e!==null?[e]:[])]}
+
+function solve(D,start,end,round){
+ const n=D.length;if(n<3)return[...Array(n).keys()];
+ const s=start??(round?0:null),e=round?null:end;
+ const cost=p=>{let c=0;for(let i=0;i<n-1;i++)c+=D[p[i]][p[i+1]];return round?c+D[p[n-1]][p[0]]:c};
+ const starts=s!==null?[s]:[...Array(n).keys()].filter(i=>i!==e);
+ let best=null;
+ if(n<=12){for(const a of starts){const q=exact(D,a,e,round);if(!best||cost(q)<cost(best))best=q}return best}
+ const nn=a=>{const p=[a],left=new Set([...Array(n).keys()].filter(i=>i!==a&&i!==e));
+  while(left.size){const l=p[p.length-1];let b=-1,bd=Infinity;for(const j of left)if(D[l][j]<bd){bd=D[l][j];b=j}p.push(b);left.delete(b)}
+  if(e!==null)p.push(e);return p};
+ for(const a of starts){const q=nn(a);if(!best||cost(q)<cost(best))best=q}
+ const lo=s!==null?1:0,hi=e!==null?n-2:n-1,dl=Date.now()+4000;
+ const oropt=()=>{let imp=false;
+  for(let L=1;L<=3;L++)for(let i=lo;i+L-1<=hi;i++){
+   const seg=best.slice(i,i+L),rest=[...best.slice(0,i),...best.slice(i+L)];
+   found:for(let k=lo;k<=rest.length-(e!==null?1:0);k++){if(k===i)continue;
+    for(const sg of[seg,[...seg].reverse()]){const q=[...rest.slice(0,k),...sg,...rest.slice(k)];
+     if(cost(q)<cost(best)-1e-6){best=q;imp=true;break found}}}}
+  return imp};
+ for(let imp=true;imp&&Date.now()<dl;){imp=false;
+  for(let i=lo;i<hi;i++)for(let j=i+1;j<=hi;j++){const q=[...best.slice(0,i),...best.slice(i,j+1).reverse(),...best.slice(j+1)];if(cost(q)<cost(best)-1e-6){best=q;imp=true}}
+  if(oropt())imp=true}
+ return best}
+
+/* ---------- Karte ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:false}).setView([51.16,10.45],6);
+let light=ld('lr:light',false),tileBad=false;
+$('#map').classList.toggle('light',light);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'})
+ .on('tileerror',()=>{if(!tileBad){tileBad=true;say('Kartenkacheln laden nicht (kein Internet, von einer Vorschau blockiert oder von OpenStreetMap gesperrt). Öffne die Seite über deinen https-Link im Browser und nutze „Verbindung & GPS testen“.')}})
+ .on('tileload',()=>{if(tileBad){tileBad=false;if(msg.startsWith('Kartenkacheln')){msg='';render()}}})
+ .addTo(map);
+L.control.attribution({position:'topright',prefix:false}).addAttribution('© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende').addTo(map);
+const mk=L.layerGroup().addTo(map);
+map.on('click',e=>{if(pick&&!S.nav&&!busy)add(e.latlng.lat,e.latlng.lng)});
+const fit=()=>{if(S.stops.length)map.fitBounds(L.latLngBounds(S.stops.map(x=>[x.lat,x.lng])).pad(.2))};
+
+function drawMap(){
+ mk.clearLayers();
+ const nx=S.nav?(S.stops.find(x=>x.status==='open')||{}).id:null;
+ S.stops.forEach((x,i)=>{
+  const c=['pin',x.status,x.id===nx?'next':'',x.id===S.startId?'start':'',x.id===S.endId?'end':''].join(' ');
+  L.marker([x.lat,x.lng],{icon:L.divIcon({className:'',html:`<div class="${c}">${i+1}</div>`,iconSize:[28,28],iconAnchor:[14,14]})})
+   .on('click',()=>{if(!S.nav&&!busy)remove(x.id)}).addTo(mk)});
+ if(lineFor!==S.route){if(line){line.remove();line=null}lineFor=S.route;
+  if(S.route)line=L.layerGroup([L.polyline(S.route.geometry,{color:'#38bdf8',weight:5,opacity:.9}),...(S.route.fb||[]).map(f=>L.polyline(f,{color:'#f59e0b',weight:4,dashArray:'6 8'}))]).addTo(map)}}
+
+/* ---------- GPS ---------- */
+let wantHere=false;
+function gpsOn(){
+ if(watch!==null)return;
+ if(!navigator.geolocation){say('Dieses Gerät unterstützt keine Standortbestimmung.');return}
+ if(!isSecureContext)say('GPS braucht eine https-Adresse. Als lokale Datei oder über http blockiert der Browser den Standort.');
+ else if(!pos)say('Suche GPS-Signal …');
+ watch=navigator.geolocation.watchPosition(p=>{
+  pos={lat:p.coords.latitude,lng:p.coords.longitude};
+  if(!me)me=L.circleMarker([pos.lat,pos.lng],{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map);else me.setLatLng([pos.lat,pos.lng]);
+  if(fly){map.setView([pos.lat,pos.lng],17);fly=false}
+  if(/^(Suche GPS|Warte auf GPS|GPS)/.test(msg)){msg='';render()}
+  if(wantHere){wantHere=false;startHere()}
+  const ns=$('#ns');if(ns)ns.innerHTML=navStats();
+ },e=>{
+  wantHere=false;
+  if(e.code===1){navigator.geolocation.clearWatch(watch);watch=null}
+  const m=e.code===1?'GPS: Standortzugriff verweigert. Erlaube ihn in den Browser-Einstellungen für diese Seite und tippe dann auf ◎.':'GPS: Standort gerade nicht verfügbar. Die Suche läuft weiter.';
+  if(msg!==m)say(m)},{enableHighAccuracy:true,maximumAge:5000})}
+
+/* ---------- Aktionen ---------- */
+const say=m=>{msg=m;render()};
+function add(lat,lng){
+ const id=uid();S.stops.push({id,lat,lng,label:'Stopp '+(S.stops.length+1),status:'open'});S.route=null;render();
+ reverse(lat,lng).then(l=>{const s=S.stops.find(x=>x.id===id);if(l&&s){s.label=l;render()}})}
+function remove(id){S.stops=S.stops.filter(x=>x.id!==id);if(S.startId===id)S.startId=undefined;if(S.endId===id)S.endId=undefined;S.route=null;render()}
+function move(i,d){const j=i+d,a=S.stops;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];S.route=null;render()}
+function mark(id,st){const s=S.stops.find(x=>x.id===id);if(s){s.status=st;render()}}
+function pin(k,id){S[k]=S[k]===id?undefined:id;S.route=null;render()}
+function startHere(){
+ if(!pos){wantHere=true;fly=true;gpsOn();say('Warte auf GPS-Standort …');return}
+ const id=uid();S.stops.unshift({id,lat:pos.lat,lng:pos.lng,label:'Mein Standort',status:'open'});S.startId=id;S.route=null;render()}
+
+async function run(opt=true,reopt=false){
+ const pool=reopt?S.stops.filter(x=>x.status==='open'):S.stops;
+ if(pool.length<2&&!(reopt&&pos&&pool.length))return say('Wähle mindestens 2 Stopps aus.');
+ busy=true;msg='';render();
+ try{
+  const nodes=[...(reopt&&pos?[{id:'pos',lat:pos.lat,lng:pos.lng}]:[]),...pool];
+  const hasPos=nodes[0].id==='pos',idx=id=>{const i=nodes.findIndex(n=>n.id===id);return i<0?null:i};
+  const m=opt?await walkMatrix(nodes):{d:[],approx:false};
+  const st=hasPos?0:S.free?idx(S.startId):(idx(S.startId)??0);let en=idx(S.endId);if(en===st)en=null;
+  const order=opt?solve(m.d,st,en,S.round):nodes.map((_,i)=>i);
+  const seq=order.map(i=>nodes[i]);
+  const route=await buildRoute(S.round?[...seq,seq[0]]:seq);
+  route.approx=route.approx||m.approx;
+  const done=reopt?S.stops.filter(x=>x.status!=='open'):[];
+  S.route=route;S.stops=[...done,...seq.filter(n=>n.id!=='pos').map(n=>({...n,status:'open'}))];
+ }catch(e){msg='Berechnung fehlgeschlagen: '+e}
+ busy=false;render()}
+
+async function diag(){
+ busy=true;diagOut=['Teste …'];render();
+ const out=[],ok=(v,t)=>out.push((v?'✓ ':'✗ ')+t);
+ ok(isSecureContext,isSecureContext?'https-Verbindung: GPS ist möglich':'Keine https-Adresse: GPS geht hier nicht');
+ try{const p=await navigator.permissions.query({name:'geolocation'});out.push((p.state==='denied'?'✗ ':'✓ ')+'Standortfreigabe: '+({granted:'erlaubt',prompt:'wird beim ersten Start abgefragt',denied:'verweigert'}[p.state]||p.state))}catch{out.push('– Standortfreigabe: Status nicht abfragbar')}
+ try{const r=await fetch('https://tile.openstreetmap.org/0/0/0.png',{referrerPolicy:'strict-origin-when-cross-origin'});ok(r.ok,r.ok?'Kartenkacheln (OpenStreetMap) erreichbar':'Kartenkacheln von OpenStreetMap blockiert (Status '+r.status+')')}catch{ok(false,'Kartenkacheln nicht erreichbar (kein Internet oder von einer Vorschau blockiert)')}
+ const a={lat:52.5163,lng:13.3777},c={lat:52.52,lng:13.401};
+ try{const j=await slow('osrm',`${OSRM}/route/v1/foot/${co([a,c])}?overview=false`),r=j.routes[0],v=r.distance/r.duration,f=v>.9&&v<1.8;
+  ok(j.code==='Ok','Fußweg-Routing erreichbar');ok(f,'Gehtempo laut Dienst: '+(v*3.6).toFixed(1)+' km/h'+(f?' (passt zu Fußwegen)':' (passt NICHT zu Fußwegen)'))}catch{ok(false,'Fußweg-Routing nicht erreichbar')}
+ try{const j=await slow('osrm',`${OSRM}/table/v1/foot/${co([a,c])}?annotations=duration`);ok(j.code==='Ok'&&j.durations[0][1]>0,'Zeitmatrix für die Optimierung verfügbar')}catch{ok(false,'Zeitmatrix nicht verfügbar (Optimierung nutzt dann Luftlinie)')}
+ try{const j=await geocode('Berlin');ok(j.length>0,'Adresssuche erreichbar')}catch{ok(false,'Adresssuche nicht erreichbar')}
+ diagOut=out;busy=false;render()}
+
+function remaining(){
+ const open=S.stops.filter(x=>x.status==='open');let d=0,t=0;
+ const pts=[...(pos?[pos]:[]),...open,...(S.round&&open.length?[S.stops[0]]:[])];
+ for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],l=a.id&&b.id&&S.route&&S.route.legs[a.id+'>'+b.id];const x=l?l[0]:hav(a,b)*DET;d+=x;t+=l?l[1]:x/WALK}
+ return{n:open.length,d,t,open}}
+const navStats=()=>{const r=remaining();return stat('offen',r.n)+stat('Rest ca.',km(r.d))+stat('Zeit ca.',mins(r.t))};
+
+const A={
+ diag,fold:()=>{folded=!folded;render()},
+ done:id=>mark(id,'done'),skip:id=>mark(id,'skipped'),open:id=>mark(id,'open'),
+ opt:()=>run(),keep:()=>run(false),reopt:()=>run(true,true),here:startHere,
+ nav:()=>{S.nav=true;gpsOn();render()},stop:()=>{S.nav=false;render()},
+ up:(id,i)=>move(i,-1),dn:(id,i)=>move(i,1),s:id=>pin('startId',id),e:id=>pin('endId',id),rm:remove,
+ save:()=>{const n=prompt('Name der Route?','Route '+(saved.length+1));if(n){saved.push({id:uid(),name:n,state:JSON.parse(JSON.stringify({...S,nav:false}))});render()}},
+ newr:()=>{if(confirm('Aktuelle Auswahl verwerfen?')){S={stops:[],round:false,nav:false};render()}},
+ load:id=>{const r=saved.find(x=>x.id===id);if(r){S=JSON.parse(JSON.stringify(r.state));S.nav=false;fit();render()}},
+ ren:id=>{const r=saved.find(x=>x.id===id),n=r&&prompt('Neuer Name',r.name);if(n){r.name=n;render()}},
+ del:id=>{const r=saved.find(x=>x.id===id);if(r&&confirm('Route „'+r.name+'“ löschen?')){saved=saved.filter(x=>x!==r);render()}}
+};
+
+/* ---------- Oberfläche ---------- */
+function li(x,i){
+ return `<li class="${x.status}"><span class="n">${i+1}</span><span class="lbl">${esc(x.label)}${x.id===S.startId||(i===0&&!S.startId&&!S.free)?'<em>Start</em>':''}${x.id===S.endId&&!S.round?'<em>Ende</em>':''}</span>`+
+ (S.nav?(x.status==='open'?`<button data-a="done" data-id="${x.id}" aria-label="Erledigt">✓</button>`:`<button data-a="open" data-id="${x.id}" aria-label="Wieder öffnen">↺</button>`)
+ :`<button data-a="up" data-i="${i}" aria-label="Nach oben">↑</button><button data-a="dn" data-i="${i}" aria-label="Nach unten">↓</button><button data-a="s" data-id="${x.id}" class="${x.id===S.startId?'on':''}" title="Als Start festlegen">S</button><button data-a="e" data-id="${x.id}" class="${x.id===S.endId?'on':''}" title="Als Ende festlegen">E</button><button data-a="rm" data-id="${x.id}" aria-label="Entfernen">✕</button>`)+'</li>'}
+
+function sheetHtml(){
+ const R=S.route;let h='<div class="grab" data-a="fold"></div>';
+ if(S.nav){
+  const r=remaining(),nx=r.open[0];
+  h+=`<div class="stats" id="ns">${navStats()}</div><div class="next">${nx?`<small>Nächstes Ziel: Stopp ${S.stops.indexOf(nx)+1}</small><h2>${esc(nx.label)}</h2>`:'<h2>Alle Stopps erledigt</h2>'}</div>`;
+  if(nx)h+=`<div class="row2"><button class="ok" data-a="done" data-id="${nx.id}">Erledigt</button><button data-a="skip" data-id="${nx.id}">Überspringen</button></div>`;
+  h+=`<div class="row2"><button data-a="reopt" ${busy||!r.n?'disabled':''}>${busy?'Berechne …':'Neu optimieren'}</button><button data-a="stop">Navigation beenden</button></div>`;
+ }else{
+  const few=busy||S.stops.length<2?'disabled':'';
+  h+=`<div class="stats">${stat('Stopps',S.stops.length)}${stat('Strecke',R?km(R.distance):'–')}${stat('Zeit',R?mins(R.duration):'–')}</div>
+<label class="chk"><input type="checkbox" id="round" ${S.round?'checked':''}> Rundroute (Ende = Start)</label>
+<label class="chk"><input type="checkbox" id="free" ${S.free?'checked':''}> Startpunkt automatisch wählen</label>
+<div class="row2"><button class="pri" data-a="opt" ${few}>${busy?'Berechne …':'Route optimieren'}</button><button class="pri ok" data-a="nav" ${R?'':'disabled'}>Navigation starten</button></div>
+<div class="row2"><button data-a="here">Start = mein Standort</button><button data-a="keep" ${few}>Reihenfolge behalten</button></div>`;
+ }
+ if(msg)h+=`<p class="msg">${esc(msg)}</p>`;
+ if(R&&R.fb&&R.fb.length)h+='<p class="msg">Orange gestrichelte Abschnitte sind nur Luftlinie, weil der Routing-Dienst nicht antwortet. Sie können durch Häuser führen. Später erneut optimieren.</p>';
+ else if(R&&R.approx)h+='<p class="msg">Die Reihenfolge wurde mit geschätzten Entfernungen berechnet, weil die Zeitmatrix nicht verfügbar war. Die Strecke selbst folgt den Fußwegen.</p>';
+ if(!S.stops.length)h+='<p class="hint">Tippe auf die Karte, um Häuser als Stopps hinzuzufügen. Ein Tipp auf einen Marker entfernt ihn.</p>';
+ h+=`<ul class="list">${S.stops.map(li).join('')}</ul>`;
+ if(!S.nav)h+=`<details${dOpen?' open':''}><summary>Gespeicherte Routen (${saved.length})</summary>
+<div class="row2"><button data-a="save" ${S.stops.length?'':'disabled'}>Aktuelle speichern</button><button data-a="newr">Neue Route</button></div>
+<ul class="list">${saved.map(r=>`<li><span class="lbl">${esc(r.name)} (${r.state.stops.length})</span><button data-a="load" data-id="${r.id}">Laden</button><button data-a="ren" data-id="${r.id}" aria-label="Umbenennen">✎</button><button data-a="del" data-id="${r.id}" aria-label="Löschen">✕</button></li>`).join('')}</ul></details>`;
+ h+=`<div class="row2"><button data-a="diag" ${busy?'disabled':''}>Verbindung &amp; GPS testen</button></div>`+(diagOut.length?`<ul class="list diag">${diagOut.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:'');
+ return h}
+
+function render(){
+ sv('lr:current',S);sv('lr:saved',saved);drawMap();
+ const sh=$('#sheet');sh.className='sheet'+(folded?' folded':'');sh.innerHTML=sheetHtml()}
+
+$('#sheet').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled&&A[b.dataset.a])A[b.dataset.a](b.dataset.id,+b.dataset.i)});
+$('#sheet').addEventListener('change',e=>{const i=e.target.id;if(i==='round'||i==='free'){S[i]=e.target.checked;S.route=null;render()}});
+$('#sheet').addEventListener('toggle',e=>{dOpen=e.target.open},true);
+$('#sty').onclick=()=>{light=!light;sv('lr:light',light);$('#map').classList.toggle('light',light)};
+$('#pick').onclick=e=>{pick=!pick;e.currentTarget.classList.toggle('on',pick)};
+$('#gps').onclick=()=>{if(pos)map.setView([pos.lat,pos.lng],17);else fly=true;gpsOn()};
+$('#sf').onsubmit=async e=>{
+ e.preventDefault();const q=$('#q').value.trim();if(!q)return;
+ try{hits=await geocode(q);$('#hits').innerHTML=hits.map((h,i)=>`<li data-i="${i}">${esc(h.name)}</li>`).join('');$('#hits').hidden=!hits.length;if(!hits.length)say('Nichts gefunden.')}
+ catch{say('Suche fehlgeschlagen (Netzwerk oder Anfrage-Limit).')}};
+$('#hits').onclick=e=>{const l=e.target.closest('li');if(!l)return;const h=hits[+l.dataset.i];map.setView([h.lat,h.lng],18);$('#hits').hidden=true};
+addEventListener('beforeunload',e=>{if(S.nav)e.preventDefault()});
+
+fit();if(S.nav)gpsOn();render();
+</script>
+</body>
+</html>
